@@ -1,0 +1,12 @@
+{
+  "name": "ultimate-skills",
+  "owner": { "name": "vuanhtran95" },
+  "description": "Personal Claude Code skills, one plugin per project",
+  "plugins": [
+    {
+      "name": "general",
+      "source": "./general",
+      "description": "Skills shared by every project"
+    }
+  ]
+}
