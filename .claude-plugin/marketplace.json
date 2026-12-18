@@ -1,12 +1,19 @@
 {
   "name": "ultimate-skills",
-  "owner": { "name": "vuanhtran95" },
+  "owner": {
+    "name": "vuanhtran95"
+  },
   "description": "Personal Claude Code skills, one plugin per project",
   "plugins": [
     {
       "name": "general",
       "source": "./general",
       "description": "Skills shared by every project"
+    },
+    {
+      "name": "next-deal",
+      "source": "./next-deal",
+      "description": "Skills for the next-deal workspace"
     }
   ]
 }

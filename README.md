@@ -6,6 +6,7 @@ A project's plugin is enabled only in that project, so its skills never show up 
 | Plugin | Scope | Install with |
 | --- | --- | --- |
 | `general` | every project | default (user) scope |
+| `next-deal` | `~/git/next-deal-workspace` (next-deal and next-deal-ai) | `--scope local`, from the workspace root |
 | `<project>` | one project | `--scope local`, from that project's root |
 
 ## Set up
