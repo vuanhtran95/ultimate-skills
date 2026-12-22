@@ -1,6 +1,6 @@
 ---
 name: next-deal-investigate
-description: Deep investigation before any code is written in next-deal. Takes a bug (a failed manual test case like F01-TC34 from a qa run file, a GitHub issue number, an error, log or stack trace, or a description) or a feature task to map (F02 T3, or F02 for its first unticked task). Creates the branch and git worktree for the work, traces the real flow across web, api-client, API, ZenStack and Postgres (and Cognito/Amplify for auth), proves the root cause with file:line evidence (ideally a failing test named after the AC), or maps the task to ACs, files, patterns and tests. Writes research.md under qa/work. Use when asked to "investigate F01-TC34", "dig into issue 42", "why does X happen", "find the root cause", "map F02 T3 before coding", or "/next-deal-investigate F01-TC34". Called by /next-deal-do-task with `autonomous`.
+description: Deep investigation before any code is written in next-deal. Takes a bug (a failed manual test case like F01-TC34 from a qa run file, a GitHub issue number, an error, log or stack trace, or a description) or a feature task to map (F02 T3, or F02 for its first unticked task). Switches the main checkout to the phase branch (no worktree, no new branch), traces the real flow across web, api-client, API, ZenStack and Postgres (and Cognito/Amplify for auth), proves the root cause with file:line evidence (ideally a failing test named after the AC), or maps the task to ACs, files, patterns and tests. Writes research.md under qa/work. Use when asked to "investigate F01-TC34", "dig into issue 42", "why does X happen", "find the root cause", "map F02 T3 before coding", or "/next-deal-investigate F01-TC34". Called by /next-deal-do-task with `autonomous`.
 argument-hint: "<F01-TC34 | F02 T3 | F02 | issue number | error or description> [autonomous]"
 ---
 
@@ -13,10 +13,11 @@ test. For a feature task the goal is a **map**: ACs, files, the pattern to
 copy, the tests that prove it. Don't write the fix; finish with options.
 
 **Read-only on code.** The only code you may write is a failing test that
-reproduces the bug, in the work's worktree, left uncommitted and listed in
-research.md. Never touch Vu's checkout (`~/git/next-deal-workspace/next-deal`):
-no checkout, stash, reset or edits. It often has a modified
-`.vscode/extensions.json`; ignore it.
+reproduces the bug, left uncommitted and listed in research.md. Work in Vu's
+main checkout (`~/git/next-deal-workspace/next-deal`) on the phase branch
+(Step 1): no git worktrees, no new branch per bug or task (Vu's rules,
+2026-12-21). Never stash, reset or discard changes there. It often has a
+modified `.vscode/extensions.json`; leave it alone.
 
 **Talking to Vu:** questions and the chat summary in Vietnamese, technical
 terms in English. research.md is in plain English. Never print `.env` values;
@@ -30,8 +31,9 @@ no secrets, tokens or emails in commands, files or chat (log user ids).
   open question; continue with the best-supported hypothesis.
 - A `draft` spec is not a stop here: list its open questions in research.md.
   `/next-deal-do-task` decides.
-- Never discard uncommitted work in an existing worktree for this id: reuse
-  it as is and note it.
+- Never discard uncommitted work in the checkout: if it belongs to this id
+  (an earlier run's failing test), reuse it and note it; otherwise stop and
+  say which files.
 - Finish with research.md and the summary; don't offer to implement.
 
 ## Step 0. Gather the inputs
@@ -51,31 +53,34 @@ Then read the ACs it touches in the feature's `spec.md` (EARS ids like
 (`api-contract.md` for error shapes, `auth-and-tenancy.md`, `ui.md` for forms
 and layout, `domain-model.md`, `quality.md`).
 
-## Step 1. Branch and worktree
+## Step 1. Branch
 
 Name the work `<work> = <id>-<2-4 words>`, lowercase kebab-case, e.g.
 `f01-tc34-raise-form-errors`. Use it everywhere:
-- branch `phase-<n>/<work>`, where `<n>` is the current phase: the first row
-  of `docs/phases.md` whose status is not Done;
-- worktree `~/git/next-deal-workspace/next-deal/.claude/worktrees/<work>`
-  (git-ignored);
 - notes `~/git/next-deal-workspace/qa/work/<work>/research.md` (outside the
   repos, never committed).
 
+The branch is the phase's own: `phase-<n>/<phase-slug>` for the phase the
+work belongs to, if its PR is open (find it with
+`git branch -r --list 'origin/phase-<n>/*'`); otherwise `main` (the work fixes
+a phase already merged). Never create a branch here: if the phase has no
+branch yet, investigate on `main` and say so; `/next-deal-do-task` creates it.
+
 ```bash
 M=~/git/next-deal-workspace/next-deal
-git -C $M fetch origin main
-git -C $M branch -a --list "*<id>*"; git -C $M worktree list; ls ~/git/next-deal-workspace/qa/work | grep -i <id>
+git -C $M fetch origin
+git -C $M status --porcelain        # only .vscode/extensions.json may show
+git -C $M switch <branch> && git -C $M pull --ff-only
+ls ~/git/next-deal-workspace/qa/work | grep -i <id>
 ```
-- Something for this id exists: **reuse it** (its name wins over yours). If the
-  branch has no worktree: `git -C $M worktree add .claude/worktrees/<work> <branch>`.
-- Otherwise: `git -C $M worktree add -b phase-<n>/<work> .claude/worktrees/<work> origin/main`.
-- Tell Vu in one line: branch, worktree, base commit.
+- Notes for this id exist: **reuse them** (their name wins over yours).
+- Other uncommitted changes in the checkout: stop and ask (autonomous: stop
+  with a blocker naming the files); never stash or discard them.
+- Tell Vu in one line: branch and base commit.
 
-Run everything else with absolute paths in the worktree (`git -C <wt>`,
-`cd <wt> && …`). Only to run tests: `pnpm install --frozen-lockfile
---prefer-offline` (background) and copy `.env` from `$M` (never print it).
-Don't push, commit or open a PR here.
+Run everything with `git -C $M` or `cd $M && …`. Only to run tests:
+`pnpm install --frozen-lockfile --prefer-offline` (background). Don't push,
+commit or open a PR here.
 
 ## Step 2. Pin down the problem
 
@@ -138,21 +143,21 @@ instead of the inline error.
 
 ## Step 5. Use history
 
-- `git -C <wt> log --oneline -20 -- <files>`, `git log -S "<symbol>"`,
+- `git -C $M log --oneline -20 -- <files>`, `git log -S "<symbol>"`,
   `git log --grep "<word>" -i` for similar past fixes.
 - Find the PR that introduced the suspect change (`gh pr list --state merged
   --search <sha>`, `gh pr view <n> --json title,body,files`) and the spec
   version at that time: the "bug" may be intended, or the spec may have moved.
-- Regression with a known-good point: `git bisect` only in a throwaway
-  detached worktree (`git -C $M worktree add --detach .claude/worktrees/bisect-<id> <sha>`),
-  removed when done.
+- Regression with a known-good point: `git -C $M bisect` in the checkout,
+  only while its tree is clean (commit nothing for it), and always
+  `git bisect reset` back to the branch when done. No worktree.
 
 ## Step 6. Hypotheses, then proof
 
 Write 1–4 candidate causes, each with the evidence that would confirm or kill
 it. Get that evidence, preferring in order:
 1. **A failing test** named after the AC (`it('AUTH-R19.5 shows the title
-   error inline', …)`): web in `apps/web/specs/` (`cd <wt>/apps/web && pnpm
+   error inline', …)`): web in `apps/web/specs/` (`cd $M/apps/web && pnpm
    exec vitest run specs/x.spec.tsx`), API unit next to the code (`pnpm nx
    test api`), API integration `*.int.spec.ts` (`pnpm nx int-test api`, needs
    Postgres from `pnpm deps:up`). Leave it uncommitted; list it in research.md.
@@ -195,7 +200,7 @@ section if it exists):
 ```markdown
 # <work>: <title>
 
-Branch: `phase-<n>/<work>` · Worktree: `.claude/worktrees/<work>` · Base: <sha>
+Branch: `<phase branch | main>` · Base: <sha>
 Status: Root cause proven | Probable (needs <X>) | Not found | Task mapped
 
 ## In plain words

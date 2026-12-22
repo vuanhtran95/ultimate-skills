@@ -13,14 +13,19 @@ push back with evidence on what is wrong, and leave every thread with a reply.
 
 ## Ground rules
 
-- **Branch and worktree.** Work on the PR's own branch, in a git worktree under
-  `next-deal/.claude/worktrees/<slug>` (or the same path in next-deal-ai), so
-  Vu's checkout stays untouched. Reuse an existing worktree for the branch
-  (`git worktree list`); otherwise
-  `git fetch origin <branch> && git worktree add .claude/worktrees/<slug> <branch>`.
-  Never switch branches in Vu's checkout, never stage or revert his
+- **Branch and checkout (Vu's rules, 2026-12-21).** Work in Vu's main
+  checkout (`~/git/next-deal-workspace/next-deal`, or `next-deal-ai`),
+  switched to the PR's own branch, which is the phase branch:
+  `git fetch origin && git switch <branch> && git pull --ff-only`. No git
+  worktree, and no new branch for the fixes. Never stage or revert his
   `.vscode/extensions.json`.
-- If the worktree has uncommitted changes when you start, ask before touching it.
+- If the checkout has other uncommitted changes when you start, ask before
+  switching or touching them; never stash or discard them.
+- **Stacked phase PRs.** Each phase PR's base is the previous phase branch
+  (the first open one's is `main`). After pushing a fix, merge it forward into
+  every later phase branch with a normal merge
+  (`[P<m>] Merge phase-<n>/<slug> into phase-<m>/<slug>`), push each, and
+  switch back to the PR's branch. Never rebase.
 - **Allowed without asking:** fixing, committing with the phase tag, pushing to
   the PR branch. **Never:** force-push, push to main, merge, `--no-verify`.
 - **Only after Vu agrees:** posting replies, resolving threads, anything else
@@ -44,7 +49,7 @@ push back with evidence on what is wrong, and leave every thread with a reply.
 ## Step 1. Collect the feedback
 
 PR number from `$ARGUMENTS`, or `gh pr view --json number,headRefName` in the
-worktree.
+checkout.
 
 - **Unresolved review threads** (with ids, path and line):
   ```bash
@@ -171,9 +176,9 @@ result, check results.
    message with the `Co-Authored-By` trailer from the harness. Never
    `--no-verify`; if a hook fails, fix the cause.
 3. `git push origin HEAD:<branch>`. If the push is rejected because the remote
-   moved, `git pull --rebase origin <branch>` (your commits are unpushed, so
-   this rewrites nothing on GitHub), re-run the checks, push again. Never
-   force-push.
+   moved, `git pull --no-rebase origin <branch>`, re-run the checks, push
+   again. Never rebase or force-push. Then merge forward into the later phase
+   branches (Ground rules) and check their CI too.
 4. `gh pr checks <N> --watch`. A red check from your change: fix it the same
    way.
 
@@ -201,5 +206,5 @@ Offer to post the replies (only after Vu agrees, showing the exact text):
 - Resolve a thread (only Fixed items, only if Vu wants it):
   `gh api graphql -f id=<thread id> -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'`
 
-Stop only processes you started. Leave the worktree in place for Vu's review
-unless he asks to remove it.
+Stop only processes you started. Leave the checkout on the PR's branch so Vu
+can review it there.

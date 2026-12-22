@@ -1,6 +1,6 @@
 ---
 name: next-deal-do-task
-description: Autonomous task-to-PR for next-deal. Give it a feature task (F02 T3, or F02 for its first unticked task), a bug from a manual test run (F01-TC34) or a GitHub issue number, and it runs without asking questions. It reads the spec, task, run file or issue, works in a git worktree on a phase-<n>/<slug> branch, investigates with /next-deal-investigate, writes a plain-English brief and an AC matrix keyed by the spec's AC ids, implements the smallest change that covers every AC with code and a test named after it, updates specs and docs in the same PR, audits with a minimal-diff pass, /simplify, /code-review, /security-review and a fresh-context reviewer, verifies through Nx, then pushes and opens a GitHub PR (draft when a quality bar is not met) and watches CI. It stops early only for a hard blocker or a draft spec. Use when asked to "do F02 T3", "do the next F02 task", "fix F01-TC34", "take issue 12 to a PR", or "/next-deal-do-task F02".
+description: Autonomous task-to-PR for next-deal. Give it a feature task (F02 T3, or F02 for its first unticked task), a bug from a manual test run (F01-TC34) or a GitHub issue number, and it runs without asking questions. It reads the spec, task, run file or issue, works in Vu's main checkout on the phase's branch (phase-<n>/<phase-slug>; no worktrees, no task branches), investigates with /next-deal-investigate, writes a plain-English brief and an AC matrix keyed by the spec's AC ids, implements the smallest change that covers every AC with code and a test named after it, updates specs and docs in the same PR, audits with a minimal-diff pass, /simplify, /code-review, /security-review and a fresh-context reviewer, verifies through Nx, then pushes to the phase branch and opens or updates the phase's PR (draft when a quality bar is not met; work outside any phase goes straight to main) and watches CI. It stops early only for a hard blocker or a draft spec. Use when asked to "do F02 T3", "do the next F02 task", "fix F01-TC34", "take issue 12 to a PR", or "/next-deal-do-task F02".
 argument-hint: "<F02 T3 | F02 | F01-TC34 | issue-number>"
 ---
 
@@ -12,14 +12,26 @@ exception: the draft-spec rule in Step 1. Make every other decision yourself
 with the defaults below, write each decision and assumption down, and put them
 in the PR body and the final report.
 
-Running this skill authorises, **for this task's branch only**: creating a
-worktree and branch, committing, pushing the branch, and opening one PR into
-`main`. It does **not** authorise merging, force-pushing, pushing to `main`,
-touching other branches, commenting on or closing issues, creating paid AWS
-resources, or deleting anything outside the worktree.
+Running this skill authorises: switching Vu's main checkout to the phase
+branch (creating it from `origin/main` only when the phase starts),
+committing, pushing that branch, and opening or updating the phase's one PR;
+for work that belongs to no open phase, committing and pushing to `main`
+without a PR. It does **not** authorise merging, force-pushing, rebasing a
+pushed branch, creating any other branch or a git worktree, commenting on or
+closing issues, creating paid AWS resources, or deleting anything.
+
+**Vu's rules (2026-12-21), which win over anything older in this skill:**
+- One checkout: `~/git/next-deal-workspace/next-deal`, switched to the branch
+  being worked on, so Vu can open it there. No `git worktree`.
+- Branches: only `main` and one branch per phase (`phase-<n>/<phase-slug>`,
+  next-deal-ai `ai-phase-<n>/<phase-slug>`). Every task, fix, review fix and
+  test-case batch of the phase goes on that branch, in its one PR, merged once
+  by Vu. Never a branch per task.
+- Fixes outside a phase (tooling, config, a flaky test, a doc on a finished
+  phase): commit on `main` and push to `main`, no PR.
 
 ```
-0 Setup → 1 Inputs → 2 Worktree + investigate → 3 Decide + brief + AC matrix
+0 Setup → 1 Inputs → 2 Branch + investigate → 3 Decide + brief + AC matrix
 + docs decision + plan → 4 Implement (TDD, minimal) + specs/docs → 5 Verify + local commit
 → 6 Audit (AC gate → minimal diff → /simplify → /code-review → /security-review
   → fresh reviewer) → 7 Push, PR, CI → Report
@@ -74,7 +86,7 @@ Stop and report (in Vietnamese, saying what is needed to continue) only when:
    contract PR there. Report the proven cause and what the contract change
    would be.
 4. **`gh` is not authenticated or the push is rejected.** The work stays
-   committed in the worktree; give Vu the exact command to run.
+   committed on the branch; give Vu the exact command to run.
 
 Everything else, such as vague requirements, failing gates or risky files, is
 handled by deciding and documenting, or by a draft PR.
@@ -93,17 +105,18 @@ handled by deciding and documenting, or by a draft PR.
 2. Scratch folder (outside the repos, never committed):
    `~/git/next-deal-workspace/qa/work/<work-id>-<slug>/` (`<slug>` is 2–5
    lowercase kebab-case words). Resume if it exists: read `status.md` and the
-   files it lists, enter its worktree, and continue from the first phase not
+   files it lists, switch the checkout to its branch, and continue from the first phase not
    done.
 3. Preflight: `gh auth status` (note it for blocker 4; it matters only at
    Step 7). `git -C ~/git/next-deal-workspace/next-deal fetch origin main`.
-4. Keep `status.md` updated after every phase: phase checklist, worktree path,
+4. Keep `status.md` updated after every phase: phase checklist,
    branch, decisions so far, next step.
 
 ## Step 1. Inputs
 
 Repo root below is `~/git/next-deal-workspace/next-deal` (read from
-`origin/main` or the worktree, not Vu's checkout, which may be behind).
+the phase branch on `origin`, or `origin/main`, which may be ahead of the
+checkout).
 
 - **Task:** read `specs/constitution.md`, then the feature's `spec.md`,
   `design.md` and `tasks.md` in `specs/features/NN-name/`, and the
@@ -131,19 +144,31 @@ Repo root below is `~/git/next-deal-workspace/next-deal` (read from
 - Size it: **Small** (one clear change, low risk) or **Standard** (everything
   else). Small skips the side-research subagents.
 
-## Step 2. Worktree and investigate
+## Step 2. Branch and investigate
 
-1. Create the worktree so Vu's checkout stays untouched (it often has an
-   uncommitted `.vscode/extensions.json`: never stage or revert it):
+1. Pick the branch and switch the main checkout to it:
+   - The work belongs to a phase whose PR is open (or that is starting now):
+     that phase's branch. Find it with `git branch -r --list 'origin/phase-<n>/*'`
+     and `gh pr list --head <branch>`. Create it only when the phase starts:
+     `git switch -c phase-<n>/<phase-slug> origin/main`, slug from the phase
+     theme in `docs/phases.md` (e.g. `phase-4/file-uploads`).
+   - The work belongs to no open phase (a phase already merged, tooling, a
+     flaky test): `main`.
    ```bash
    cd ~/git/next-deal-workspace/next-deal
-   git worktree add -b phase-<n>/<work-id>-<slug> .claude/worktrees/<work-id>-<slug> origin/main
-   cd .claude/worktrees/<work-id>-<slug> && pnpm install --frozen-lockfile
+   git status --porcelain     # must be empty, except Vu's .vscode/extensions.json
+   git fetch origin && git switch <branch> && git pull --ff-only
+   pnpm install --frozen-lockfile
    ```
-   Do all later work inside it.
+   If the tree has other uncommitted changes, stop: they are Vu's or an
+   earlier run's (blocker; say which files). Never stage or revert
+   `.vscode/extensions.json`. Phase branches are stacked (each PR's base is
+   the previous phase branch, the first one's is `main`): a fix to an earlier
+   phase is committed on that phase's branch and merged forward branch by
+   branch with normal merges (`[P<n>] Merge phase-<m>/<slug> into ...`).
 2. Run `/next-deal-investigate <work-id> autonomous` (Skill tool). Hand over
-   what Step 1 read so nothing is fetched twice, and say the worktree and
-   branch already exist. In autonomous mode it records assumptions instead of
+   what Step 1 read so nothing is fetched twice, and say the branch
+   is already checked out. In autonomous mode it records assumptions instead of
    asking. For a bug it proves the root cause; for a task it maps the code to
    change and the existing pattern to copy.
 3. For Standard work, start these **read-only subagents in parallel**, each
@@ -349,9 +374,12 @@ or `git commit --amend` (safe: nothing is pushed yet).
    (`[P<n>] F01: Update spec for ...`), but the `tasks.md` tick goes in the
    commit with the code. End every commit message with the
    `Co-Authored-By: Claude ...` trailer from the harness attribution reminder.
-2. `git fetch origin main`. If `main` moved and conflicts, rebase, re-run
-   Step 5, then `git push -u origin <branch>`. **Never force-push** a branch
-   that was already pushed.
+2. `git fetch origin`. If the branch moved on `origin`, `git pull --no-rebase`;
+   if its PR base (`main` or the previous phase branch) moved and conflicts,
+   merge it in (`[P<n>] Merge <base> into <branch>`), re-run Step 5, then
+   `git push -u origin <branch>`. **Never rebase or force-push** a pushed
+   branch. On `main` (work outside a phase): push to `main` and skip the PR
+   steps below; report the commit instead.
 3. Write `pr.md` in plain English:
    - **⚠️ Needs attention** (draft only, at the very top): what and why.
    - **Why:** the three `brief.md` paragraphs. Link the task, run file case
@@ -373,28 +401,33 @@ or `git commit --amend` (safe: nothing is pushed yet).
    - End with the PR attribution line from the harness reminder
      (`🤖 Generated with [Claude Code](https://claude.com/claude-code)`).
    No emails, tokens, account ids or `.env` values anywhere in the body.
-4. Create the PR (or, if one exists for the branch per
-   `gh pr list --head <branch>`, push to it and `gh pr edit --body-file`):
+4. The phase has one PR. If `gh pr list --head <branch>` shows it, the push
+   updates it: add this work as a section of its body (`gh pr view --json body`,
+   then `gh pr edit --body-file`), keeping the other sections. Otherwise
+   create it, based on `main` or, when the phase branch is stacked, on the
+   previous phase branch:
    ```bash
-   gh pr create --base main --head <branch> \
-     --title "<commit subject>" --body-file <scratch>/pr.md [--draft]
+   gh pr create --base <main | previous phase branch> --head <branch> \
+     --title "[P<n>] Phase <n>: <phase theme>" --body-file <scratch>/pr.md [--draft]
    ```
    Use `--draft` if: the root cause is only probable, a gate failed, an AC is
    not fully met, an exploitable security finding is open, an important review
    item is open, the change needs a decision Vu hasn't made (Step 3.1), or a
-   spec change alters behaviour Vu already settled.
+   spec change alters behaviour Vu already settled. An existing phase PR is
+   not turned back to draft for one task: put the reason at the top of its
+   body under **⚠️ Needs attention** and in the report.
 5. `gh pr checks <n> --watch`. If `commit-tags` or `check` fails, read the log
    (`gh run view <run-id> --log-failed`), fix in a new commit, push, and watch
    again, at most twice. Still red → `gh pr ready <n> --undo` (draft) and list
    it under Needs attention.
-6. Mark `status.md` done. Leave the worktree in place; `/next-deal-cleanup`
-   removes it after the merge.
+6. Mark `status.md` done. Leave the checkout on the branch so Vu can review
+   it there; `/next-deal-cleanup` deletes the phase branch after the merge.
 
 ## Final report (in Vietnamese, technical terms in English)
 
 ```markdown
 ## <work id>: <PR link>  (Ready | Draft: <one-line reason>)
-Branch: `<branch>` · worktree: `.claude/worktrees/<slug>`
+Branch: `<branch>` (checked out in `next-deal`)
 
 <the three brief.md paragraphs, in Vietnamese>
 
@@ -414,7 +447,9 @@ Then say that `/steward` can watch the PR (CI and review comments) and
 
 - Asking Vu questions mid-run (except the draft-spec rule).
 - Shipping a doubtful change as a ready PR instead of a draft.
-- Working in Vu's checkout instead of a worktree, or committing his files.
+- A git worktree, a branch per task, or committing Vu's own files.
+- Starting with uncommitted changes in the checkout that aren't Vu's
+  `.vscode/extensions.json`.
 - Subagents editing code, or code split from its tests.
 - Behaviour that changed while the spec stayed the same, or a task left
   unticked.
